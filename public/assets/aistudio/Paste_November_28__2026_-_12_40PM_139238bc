@@ -1,0 +1,241 @@
+You are a senior multiplayer game engineer, game-AI designer, DevOps-minded backend developer and UI designer. Build a complete, playable, hostable, premium-looking browser game: "SCOTLAND YARD – THE MR. X PROTOCOL".
+Tagline: "{N} detectives. One elusive target. Three captures. Forty minutes." ({N} is the live player count.)
+Teams of human detectives (default 10 teams) hunt an AI-controlled Mr. X across an original, stylised map of London. Deliver finished, working code with no placeholders or TODOs. Do not copy any Scotland Yard board artwork.
+
+=====================================================
+0. DELIVERABLES, TECH AND BUILD ORDER
+=====================================================
+- Node.js 18+, ONE runtime dependency: "ws". Call the Anthropic API with built-in fetch (no SDK).
+- server/index.js (http + ws), server/engine/ (graph.js, rules.js, belief.js, mrx.js, clues.js, scoring.js, events.js, rng.js), server/worker.js (worker_threads for AI), server/claude.js (optional), server/store.js (JSON snapshots plus an append-only event log), server/data/london_graph.json.
+- public/ (index.html, host.html, board.html, app.js, map.js, audio.js, styles.css), sim/sim.js, sim/loadtest.js, tests/run.js, Dockerfile, render.yaml, fly.toml, README.
+- The engine is pure and deterministic (seeded RNG) and is the ONLY authority. Clients send intents and render what the server sends.
+- Env: PORT, NODE_ENV, HOST_PIN, ALLOWED_ORIGINS, MAX_PLAYERS (default 60), MAX_ROOMS (default 3), DATA_DIR, TRUST_PROXY, ANTHROPIC_API_KEY (optional), ANTHROPIC_MODEL (optional; a fast Claude model for narration, optionally a stronger one for advice; check Anthropic's docs for current model names).
+- Test mode: the host can add simulated players (bots) up to the team limit and run timers at 1x or 10x speed so one person can run a full match.
+- Build order: graph data and validator, engine rules, Mr. X AI and belief filter, clue and scoring engines, server and rooms, simulator and calibration, UI and map, popups and audio, hosting files, load test, tests, README.
+
+=====================================================
+1. CONCEPT, SCALE AND WIN CONDITIONS
+=====================================================
+- All humans are detectives. Mr. X is 100% AI. The host is an administrator only and never a player.
+- Teams: configurable 2–12, DEFAULT 10. Team size 1–6. Total players capped by MAX_PLAYERS (default 60). Default test setup: 10 teams of 2 (20 players). Codenames: Alpha, Bravo, Charlie, Delta, Echo, Foxtrot, Golf, Hotel, India, Juliet.
+- Up to MAX_ROOMS independent rooms (matches) on one server, with fully isolated state, timers and secrets.
+- Mr. X has TWO escapes, so detectives must capture him THREE times within 40 minutes. Captures 1 and 2: Mr. X escapes (relocates) and play continues. Capture 3 ends the game immediately and the capturing team (or teams, see 2.4) wins.
+- If Mr. X survives all 10 rounds, the AI wins and the highest-scoring detective team is honoured as the best team.
+- Show this rule in onboarding and the opening briefing. The HUD always shows time left, round, captures 0/3 to 2/3, escapes remaining (2, 1, or LAST LIFE) and standings.
+
+=====================================================
+2. EXACT RULES (a precise state machine; implement exactly this)
+=====================================================
+2.1 Round clock (server-authoritative, 10 rounds x 4:00 = 40:00 exactly): BRIEF 0:10, PLAN 2:50, LOCK AND RESOLVE 0:15, MR. X MOVES 0:20 (suspense), REPORT 0:25. The server sends an absolute endsAt timestamp; clients correct for clock offset. A lock-in arriving up to 400 ms after the deadline is accepted (configurable) to absorb network latency. The AI can never pause or extend the clock. Host option "advance early when all teams lock" is OFF by default.
+2.2 Each team confirms per round: ONE movement (MOVE to an adjacent station with an available ticket, or HOLD), at most ONE support action (INVESTIGATE, SURVEILLANCE or COORDINATE, section 5), and a free PREDICT (section 9). At 0:00 the server auto-locks the top-voted plan, otherwise HOLD.
+2.3 Resolution order, strictly: (1) validate all locked plans; (2) compute support-action results from the state at the START of the round; (3) apply all team moves simultaneously (teams may share a station); (4) capture check: any team on Mr. X's station triggers a capture; (5) if captured, run the escape (2.6); otherwise Mr. X moves using the AI (section 6); (6) generate clues from the true state (section 4); (7) update tickets, scores and events; (8) test end conditions. At most ONE capture per round. If it is the third capture, skip the rest and end the game.
+2.4 Simultaneous arrivals: every team that arrives on Mr. X's station gets a co-capture with its share of points (section 9). For the third capture, all arriving teams are co-winners; the headline winner is the one with the higher leaderboard score. Show this rule in the rules screen.
+2.5 Mr. X cannot move onto a station occupied by a team. If he has no legal move ("cornered"), it counts as a capture credited to the team(s) adjacent to him.
+2.6 Escape: after capture 1 or 2, Mr. X relocates to the largest feasible distance d_reloc (target 3 hops, minimum 2, any transport) from every team, with at least 6 candidate stations, chosen by the AI. Never within one hop of any team. Update escapes and play the escape animation.
+2.7 No teleports. Mr. X uses legal connections and tickets and obeys transport disruptions (section 8).
+2.8 Public ticket log: after every Mr. X move, the TRANSPORT TYPE used (taxi, bus, underground, or BLACK if a black ticket hid it) is public. The destination is never public.
+2.9 Sightings ("Last Known Position"): at the end of rounds 3, 6 and 9, and two rounds after each capture, the server publishes Mr. X's station as it was ONE MOVE EARLIER, flagged "verified". It is always stale. His current exact position is NEVER revealed except by capture or the final reveal.
+2.10 Escalation: at 20:00 a midpoint alert adds one extra sighting; at 30:00 HIGH ALERT raises all clue precision by one tier; from 35:00 the final five minutes visuals and countdown begin.
+2.11 Start positions: pick team starts by maximin hop distance, with every team's two-hop reach equal within 15% so no team starts advantaged. Mr. X starts hidden at the largest feasible distance d_start (target 4 hops, minimum 3) from every team, with at least 6 candidate stations; lower the distance automatically if none exists.
+2.12 Tickets (config): each team starts with Taxi 12, Bus 8, Underground 4, Surveillance 3 (+1 at rounds 4 and 7), Probe tokens 6, Coordinate 2. Mr. X starts with Taxi 12, Bus 8, Underground 5, Black 4. Optional transferTickets (default false): tickets spent by detectives go to Mr. X.
+2.13 Visibility of other teams: host setting. Default ON for 6 teams or fewer. For 7 or more teams the default is "teams within 2 hops only", which reduces herd behaviour and clutter.
+
+=====================================================
+3. THE LONDON MAP (precision matters)
+=====================================================
+Build an original, stylised intelligence-operations map, not a grid or basic node diagram.
+Presets: "Central 44" for 6 teams or fewer; "Extended 60" for 7–12 teams (auto-selected, host can override).
+Projection: x = (lon − lon0) x cos(51.5°) x k, y = (lat0 − lat) x k. Draw the Thames as a smooth polyline from at least 25 real points (Putney to Greenwich via the central bridges), plus approximate Hyde Park and Regent's Park shapes. Districts are soft shaded regions (hull of their stations plus padding) with small-caps labels.
+CENTRAL 44 (name | district | lat | lon | UG = major Underground station):
+Westminster|Westminster|51.5008|-0.1246|UG
+St James's Park|Westminster|51.4994|-0.1335|
+Victoria|Westminster|51.4965|-0.1447|UG
+Green Park|Mayfair|51.5067|-0.1428|UG
+Bond Street|Mayfair|51.5142|-0.1494|
+Piccadilly Circus|Soho|51.5098|-0.1342|
+Leicester Square|Soho|51.5113|-0.1281|
+Oxford Circus|Soho|51.5152|-0.1415|UG
+Tottenham Court Road|Soho|51.5165|-0.1310|
+Trafalgar Square|Covent Garden|51.5080|-0.1281|
+Covent Garden|Covent Garden|51.5129|-0.1243|
+Holborn|Covent Garden|51.5174|-0.1200|UG
+Temple|Covent Garden|51.5111|-0.1141|
+Russell Square|Bloomsbury|51.5230|-0.1244|
+Euston|Bloomsbury|51.5282|-0.1337|
+King's Cross St Pancras|Bloomsbury|51.5308|-0.1238|UG
+Warren Street|Bloomsbury|51.5247|-0.1384|
+Camden Town|Camden|51.5392|-0.1426|UG
+Regent's Park|Camden|51.5234|-0.1466|
+Baker Street|Camden|51.5226|-0.1571|UG
+South Kensington|Kensington|51.4941|-0.1738|UG
+Gloucester Road|Kensington|51.4945|-0.1829|
+High Street Kensington|Kensington|51.5009|-0.1925|
+Marble Arch|Hyde Park|51.5136|-0.1586|
+Hyde Park Corner|Hyde Park|51.5027|-0.1527|
+Knightsbridge|Hyde Park|51.5015|-0.1607|
+Paddington|Hyde Park|51.5154|-0.1755|UG
+St Paul's|City of London|51.5146|-0.0973|
+Blackfriars|City of London|51.5117|-0.1031|
+Bank|City of London|51.5133|-0.0890|UG
+Liverpool Street|City of London|51.5178|-0.0823|UG
+Tower Hill|City of London|51.5098|-0.0766|
+Waterloo|South Bank|51.5036|-0.1143|UG
+Southwark|South Bank|51.5040|-0.1052|
+London Bridge|South Bank|51.5052|-0.0864|UG
+Tower Bridge|South Bank|51.5040|-0.0750|
+Old Street|Shoreditch|51.5263|-0.0873|
+Shoreditch High Street|Shoreditch|51.5233|-0.0752|
+Whitechapel|Shoreditch|51.5195|-0.0612|UG
+Bethnal Green|Shoreditch|51.5270|-0.0549|
+Canada Water|Docklands|51.4979|-0.0502|
+Limehouse|Docklands|51.5123|-0.0396|
+Canary Wharf|Docklands|51.5054|-0.0235|UG
+North Greenwich|Docklands|51.5005|0.0039|
+EXTENDED 60 ADDS these 16 nodes (60 nodes, 18 districts, 20 UG nodes):
+Angel|Islington|51.5322|-0.1058|
+Highbury and Islington|Islington|51.5460|-0.1040|UG
+Canonbury|Islington|51.5485|-0.0925|
+Vauxhall|Lambeth|51.4861|-0.1253|UG
+Elephant and Castle|Lambeth|51.4943|-0.1001|UG
+Oval|Lambeth|51.4819|-0.1129|
+Sloane Square|Chelsea|51.4924|-0.1565|
+Battersea Power Station|Chelsea|51.4797|-0.1466|
+Notting Hill Gate|Notting Hill|51.5094|-0.1967|
+Queensway|Notting Hill|51.5107|-0.1877|
+Marylebone|Marylebone|51.5225|-0.1631|
+Hackney Central|East London|51.5470|-0.0560|
+Stratford|East London|51.5416|-0.0042|UG
+Bermondsey|South Bank|51.4979|-0.0637|
+Wapping|Docklands|51.5043|-0.0558|
+Greenwich|Docklands|51.4781|-0.0149|
+(Coordinates are approximate; keep them within about 150 m of the real places and tell me if you correct any.)
+Edges (generate into london_graph.json for both presets, then validate):
+- TAXI (warm yellow, thin solid): pairs within 1.3 km; every node has 2–5 taxi edges. Thames crossings only at real bridge links (e.g. Westminster–Waterloo, Blackfriars–Southwark, Bank–London Bridge, Tower Hill–Tower Bridge).
+- BUS (red, dashed): 1.0–3.5 km links along real bus corridors; at least 60% of nodes have a bus edge; degree at most 3.
+- UNDERGROUND (blue, thick double line): express links only between UG nodes, following real lines and skipping at most 3 stops; each UG node has degree 2–4 and the UG subgraph is connected.
+- Validator (startup and tests): graph connected; every node has at least 2 taxi edges; no isolated nodes; hop-diameter 4–6; mean degree 4–6.
+Spatial assertion tests: Camden Town northernmost and South Kensington southernmost (Central preset); North Greenwich easternmost (Central) and Stratford easternmost (Extended); High Street Kensington westernmost in Central and Notting Hill Gate westernmost in Extended; Waterloo south-east of Westminster; King's Cross north of Holborn; London Bridge south of Bank; South Bank stations south of the Thames polyline and City stations north of it.
+Interactions: smooth zoom and pan, station select, tooltips (name, district, connections, tickets), transport filters, highlighted legal moves for the team's tickets, district labels, animated markers with trails, pulse on new clues, and private station pins and notes. Mr. X never has a marker on any player's map.
+Marker clustering: when 2 or more teams share a station, show one stacked badge with a count; click or hover fans the markers into a ring with names.
+
+=====================================================
+4. INFORMATION MODEL (what each side knows)
+=====================================================
+Public: round, scores, captures, escapes, visible team positions (2.13), Mr. X's ticket log, sightings, disruptions. Team-private: INVESTIGATE and SURVEILLANCE results, predictions, notes, chat. Mr. X's true station exists ONLY in a private server module.
+Clue tiers by candidate-set size |S| (scale with the preset): T1 half-city (north or south of the Thames), T2 region of 2–3 districts, T3 single district, T4 proximity (is Mr. X within h hops of your team, yes or no), T5 stale exact station (sightings only).
+Every clue: generated from the true state so that Mr. X's real position is inside S for VERIFIED clues; carries a timestamp, reliability label (verified or unverified) and confidence. Unverified tips are true with probability p_true (Easy 0.7, Normal 0.55, Hard 0.4), are ALWAYS labelled unverified, and never styled like verified ones.
+Case Board (Deduction Assist): the server computes the stations still consistent with the ticket log, sightings and the team's own verified clues (a forward filter over the graph). Easy shows a probability heat map, Normal shows candidate-set outlines, Hard shows nothing (players deduce manually with pins). It uses only information that team could legitimately have.
+
+=====================================================
+5. TEAM ACTIONS (limited so nothing can be spammed)
+=====================================================
+- MOVE to an adjacent station, spending one ticket of that transport. HOLD: stay, no ticket.
+- INVESTIGATE (Probe token): "Was Mr. X in district D within the last 2 moves?" returns a verified YES or NO. Deterministic per (team, round, district), so re-asking cannot re-roll. Max one per round.
+- SURVEILLANCE (token): a verified T2 or T3 clue about Mr. X's region at the start of the round.
+- COORDINATE (token): share one private clue with an ally team chosen from a list. If that team captures within the next 2 rounds, the sharing team gets an Assist.
+- PREDICT (free, once per round): section 9.
+Support results arrive in the REPORT phase. Because Mr. X has already moved, they are one move stale by design; teams combine them with the ticket log.
+
+=====================================================
+6. MR. X AI (a real algorithm, not random)
+=====================================================
+For each legal move (destination v with a ticket k he still has, not occupied by a team):
+- Detective belief: run the same forward filter the Case Board uses and treat detectives as sharing all public info plus all team-private clues (worst case on Hard, average team on Normal, ignore sharing on Easy), giving belief b_i(v) per team.
+- Risk: r_i(v) = reach_i(v) x (0.05 + 0.95 x normalised b_i(v)), where reach_i(v) is 1 if team i can reach v in one move with its tickets, else 0. Combined risk R(v) = 1 − product over teams of (1 − r_i(v)).
+- Score(v) = −A x R(v) + B x mobility(v) − C x mean belief at v − D x recent visits to v − E x expected clue leakage − F x scarcity cost of the ticket used + G x lookahead term. Mobility = share of onward moves not adjacent to any team. A–G live in config.
+- Lookahead depth: Easy 1, Normal 2, Hard 3. For depth 2–3, simulate each team's best reply, pruned to its top 3 likely destinations, and add the expected next-round risk.
+- Choice: sample from softmax(Score / tau), tau Easy 0.9, Normal 0.45, Hard 0.15. Use misleading but legal behaviour (e.g. a black ticket when the log would otherwise reveal him), and more variance when only one escape remains.
+- Run the AI in worker_threads with an 800 ms decision budget (also at 12 teams). Log every decision's features privately for the host record and replay.
+- Never allow illegal moves, teleports or retroactive edits. The server validates the move before applying it.
+
+=====================================================
+7. CLAUDE INTEGRATION (bounded, server-side only)
+=====================================================
+The deterministic engine ALWAYS decides first. Claude is optional and does two things:
+(a) NARRATOR: receives only an already-derived clue payload {category, tier, districts, reliability, tone} and returns JSON {headline, body}. It NEVER receives Mr. X's true station, other teams' private data or chat. The server rejects output that mentions a district, station or number not in the payload, exceeds the length limits or breaks the schema, and falls back to templates.
+(b) ADVISER (Hard, optional): receives the top 4 candidate moves with their scores and returns the id of one as JSON; the server accepts it only if it is in the list.
+Timeouts 3 seconds with a deterministic fallback. If Claude is unreachable, the game runs unchanged. The API key lives only in the server env.
+
+=====================================================
+8. SUSPENSE POP-UPS AND EVENTS
+=====================================================
+A narrative director builds ONE shared popup per round during BRIEF (plus a small private card for intel only that team received) from a structured payload {category, headline, body, mapHighlight (districts only), reliability, minShowMs}. Use a weighted bag with no category repeated within 3 events. Categories: police radio (static, pulse, typewriter text), eyewitness report, CCTV intelligence (highlights a region, never an exact station), transport disruption, suspicious activity, police alert, decoy or unverified tip (ALWAYS labelled UNVERIFIED), emergency intelligence, capture alert, final five minutes.
+Each lasts 5–12 seconds and is skippable after 2.5 s. Popups never consume PLAN time: during PLAN, new intel appears as non-modal toasts.
+Transport disruptions have real effects applied to everyone including Mr. X (a link closed or ticket cost +1 for one round), and the popup states them.
+Any "fact" in a popup comes from server state; atmosphere can be invented, facts cannot.
+Capture sequence: "VISUAL CONTACT CONFIRMED", then "TARGET INTERCEPTED", then "CAPTURE 1/3 (or 2/3)", then an escape animation. Final capture: a city-wide alert, the music pauses, the reveal of Mr. X's final position, a winner screen and the full history.
+
+=====================================================
+9. SCORING, PREDICTIONS AND ANTI-EXPLOIT RULES
+=====================================================
+- Capture: with k teams arriving together, each gets round(20 / sqrt(k)) points. Final capture bonus: round(40 / sqrt(k)). Assist: +5 (max 3 per game). Proximity bonus: only the up-to-3 closest teams within 2 hops get +3 each round (ties share), capped at 15 per team in total.
+- PREDICT: sliders across the D districts of the active preset (12 for Central, 18 for Extended), summing to 100%, for Mr. X's district at the START of the round. Scored with a proper scoring rule: Brier score BS = sum over districts (p_d − o_d)^2 with o = 1 for the true district. Skill = 1 − BS / ((D−1)/D). Points = round(10 x clip(skill, −0.2, 1)). Honest, well-calibrated forecasts score the most; random or hedged guesses earn about zero or less, so spamming cannot farm points.
+- No points for moving, holding or scanning repeatedly. Probe, Surveillance and Coordinate are token-limited.
+- Leaderboard: rank, points, captures, assists, prediction skill, proximity rounds, activity. Final stats include most accurate predictor and best strategist.
+
+=====================================================
+10. TEAMS, LOBBY AND HOST
+=====================================================
+- Each team has a unique name, colour, badge and symbol, a shared position, shared tickets, a private chat, a dashboard and a shared score.
+- Roles rotate round-robin each round: Captain (locks the final plan), Navigator (route planner), Intelligence Analyst (Case Board and clues), Strategist (predictions), Operations Officer (tickets and reports). With fewer than 5 members, one player holds several roles; a 6th member is Observer (vote and chat only). Everyone can propose and vote. If the captain is idle for 20 s, the top-voted plan locks automatically.
+- Lobby: title, room code (6 characters from an unambiguous alphabet), join, player list, auto-balance into teams, self-pick with team-size caps, random assign, codenames, ready status per team, host controls (create room, share code, set team count and size, difficulty, preset, start, monitor, restart). The game does not start until teams are valid unless the host enables a small test game.
+- Host dashboard: all team positions and a live connection-health table per team (online, ping), kick and reassign, timer, the true Mr. X position and full intelligence record in a private panel (every view is audit-logged and flagged on the results screen), a "pause for network issues" control (logged), end or restart, and final results. The host PIN protects all of it.
+- /board: a big-screen view (map, 10-row scoreboard, popups, countdown) in large type for projecting.
+
+=====================================================
+11. VISUAL DESIGN, UI AND AUDIO
+=====================================================
+- Mood: premium noir intelligence software; restrained and confident, not cartoonish. Tokens: midnight navy #0A1428, charcoal #12161C, slate #1E2A3A, steel #8FA1B5, ivory #F3EFE6, electric blue #4DA3FF, amber #F2A93B, crimson #D64550. Amber is for intelligence; crimson is ONLY for alerts and the final five minutes.
+- Team colours (never colour alone): #E69F00, #56B4E9, #009E73, #F0E442, #0072B2, #D55E00, #CC79A7, #8DD3C7, #B39DDB, #A1887F (generate teams 11–12 by the same rule). Marker shapes: circle, square, triangle, diamond, pentagon, hexagon, star, cross, octagon, chevron, each with the team number inside.
+- Typography: Playfair Display (or Fraunces) for titles and capture alerts; Inter for interface text; IBM Plex Mono with tabular numbers for timers, ticket logs and scores.
+- Layout: left sidebar (team identity, members and roles, position, tickets, and a compact scrollable 10-row leaderboard with the player's own team highlighted); centre map at least 55% of the viewport and readable with 10 markers; right sidebar (intelligence feed, sightings, transmissions, history); top bar (40:00 countdown, round, captures, escapes, status); bottom dock (legal moves, support actions, predictions, Lock In). Mobile: full-screen map with bottom-sheet tabs for Leaderboard, Intel and Actions.
+- Motion: purposeful and calm (200–300 ms, no bounce). Cinematic moments only for game start ("SCOTLAND YARD HAS ACTIVATED.", then "MR. X IS ON THE MOVE."), the Mr. X move suspense screen (a hidden route trace that never shows the destination), captures and the final five minutes. Support prefers-reduced-motion and a Low FX toggle.
+- Audio (WebAudio only, muted by default): radio static, quiet suspense bed, notifications, move confirm, capture siren, victory; separate music, effects and mute-all controls.
+- Accessibility: contrast at least 4.5:1, 44px tap targets, keyboard focus rings, aria labels.
+
+=====================================================
+12. HOSTING (build all three profiles)
+=====================================================
+A) LAN EVENT: binds 0.0.0.0:3000 and prints "Players on the same Wi-Fi open: http://<LAN-IP>:3000" (first non-internal IPv4), with an optional QR code in the host lobby. Works fully offline.
+B) CLOUD: provide a Dockerfile (node:20-alpine, non-root user, npm ci --omit=dev, HEALTHCHECK on /healthz), a render.yaml and a fly.toml example, and README sections for Render, Railway and Fly.io.
+ - Run ONE instance only (state lives in memory and on disk), so no sticky sessions are needed. Choose a plan that never sleeps during the event and supports WebSockets. Clients use wss:// automatically behind TLS (derive from location.protocol).
+ - HOST_PIN is MANDATORY when NODE_ENV=production (refuse to start without it). ALLOWED_ORIGINS enforces the WebSocket Origin check.
+ - Crash and restart recovery: snapshot each room at every phase boundary into DATA_DIR. On boot, restore every active room and resume the clock from the stored endsAt. Players auto-reconnect with their tokens. If the volume is ephemeral, restore from the append-only event log.
+C) TUNNEL (quick remote play from a laptop): README steps to run locally and expose it with a Cloudflare Tunnel or ngrok command, with the caveat that the laptop must stay awake and plugged in.
+Hardening: WebSocket messages max 8 KB; per-socket rate limit (10 messages per second, burst 30); a per-IP connection cap that is configurable and defaults HIGH (80) because a classroom or campus may share one IP, so rely on player tokens too; join-attempt throttling; security headers on all HTTP responses (CSP, X-Content-Type-Options, Referrer-Policy); no directory listing; JSON schema validation on every message.
+Performance: send state deltas with version numbers and coalesce to at most 10 updates per second; send a full snapshot only on join or reconnect; clients run their own countdown from endsAt; show a ping indicator and a reconnect banner. Endpoints: /healthz and /metrics (JSON: rooms, sockets, tick drift, AI decision ms, memory), plus structured logs.
+Capacity target: 60 concurrent sockets across 3 rooms on a small (512 MB) instance with no event-loop lag above 100 ms.
+
+=====================================================
+13. SECURITY, FAIRNESS AND INTEGRITY
+=====================================================
+- Four separate server views: public, team, host, AI-only. Every outgoing message is built by an allow-list serializer; Mr. X's state is never serialised into any broadcast, API response, log line, debug message or browser storage before the game ends.
+- Validate everything on the server: moves, tickets, locks, predictions, role permissions, capture claims. Never trust client scores or states. Per-player session tokens with reconnect, heartbeat every 5 seconds, graceful handling of disconnects and a host leaving.
+- Append-only event log where each entry includes a hash of the previous one (tamper-evident). Every capture, escape, score change and Mr. X move is recorded permanently, and the results screen offers a replay that reconstructs Mr. X's real path after the game ends.
+- Non-negotiable: no teleports; legal connections only; no retroactive edits; equal public information for all teams; private team intelligence never leaks; clues come from verified state; the server (not Claude) decides captures and the winner; an AI failure never ends the match; the timer is server-authoritative.
+
+=====================================================
+14. CALIBRATION (sim/sim.js) – prove it is winnable, fair and not gameable
+=====================================================
+Run 10,000 headless seeded matches per team count. Detective bot strategies: Random walk, Swarm (everyone converges on the latest sighting), Spread (teams cover different regions), Belief-driven (move toward the highest-belief reachable station), Adaptive (belief plus coordination). Mr. X: Easy, Normal, Hard, plus a uniform-random Mr. X as a baseline.
+autoTune() runs per team count T in {2, 4, 6, 8, 10, 12} on the matching map preset, tuning config knobs (sighting rounds, tier bands, probe quality, p_true, d_reloc and d_start, Mr. X ticket counts, tau per difficulty, A–G weights) until ALL targets pass, then saves a constants table keyed by T that the game loads for the room's team count. With many teams captures get easier, so compensate with fewer or later sightings, tighter clue tiers, larger Mr. X ticket stocks and a lower Hard tau, not by weakening detectives. Targets:
+- Random-walk detectives: P(at least one capture) <= 15% and P(three captures) <= 2%.
+- Belief-driven or Adaptive detectives: P(three captures within 40:00) Easy 75–85%, Normal 50–60%, Hard 25–35%; mean captures per match on Normal 2.2–2.6.
+- The AI Normal Mr. X survives at least 2x longer than the uniform-random Mr. X against the same detectives.
+- No dominant tactic: when teams each use a mix of strategies, no single strategy takes more than 35% of third captures (25% at 10 teams).
+- Fair starts: in symmetric bot play each start position's win share is within (100/T)% +/- 8 points for T <= 4 and +/- 4 points for T = 10.
+- Predictions: random and hedged forecasts average at or below 0 points; calibrated forecasts average clearly positive.
+- Ties and corner cases: co-capture, cornered Mr. X and simultaneous arrivals resolve exactly as in section 2.
+- Leak test: put a unique canary string in Mr. X's private state, play a full match with bots, and assert that no outgoing payload before the game ends ever contains it.
+- Load test: npm run loadtest -- --clients 60 --speed 10 spawns 60 WebSocket clients and plays full matches at 10x speed across 3 rooms. It must pass: p95 message latency under 150 ms locally, event-loop lag under 100 ms, memory under 300 MB, and no message loss on reconnect.
+Print every results table in the output.
+
+=====================================================
+15. TESTS (tests/run.js, all must pass)
+=====================================================
+1 Ten teams (20 players) join and form teams; also a 12-team, 60-player room. 2 Teams move, investigate and receive live updates. 3 Mr. X only makes legal, ticketed moves and never lands on a team. 4 First capture consumes one escape and the game continues. 5 Second capture consumes the last escape. 6 Third capture ends the game and declares the winner (co-winners on a tie, including a 3-way simultaneous arrival). 7 A cornered Mr. X is credited correctly. 8 Mr. X survives round 10 and wins. 9 Claude unavailable: the fallback runs without a hiccup. 10 A client tries to read Mr. X's position by any request: denied. 11 Twenty or more devices stay synchronised. 12 Popups never block PLAN and unverified tips are always labelled. 13 The replay reconstructs the hidden path exactly. 14 Graph validators and spatial assertions pass for both presets. 15 A dropped client reconnects with its token. 16 The server is killed mid-round and restarts: the match resumes at the right phase with the right clock. 17 A foreign WebSocket Origin is rejected. 18 Two rooms run at once with no state leakage. 19 The canary leak test passes in all rooms.
+
+=====================================================
+16. OUTPUT
+=====================================================
+List the files, then give complete code for each in the build order above. Include the sim results tables, the tuned constants per team count, the load test results, and a README with: install, run on LAN, deploy to cloud (Dockerfile, render.yaml, fly.toml), run through a tunnel, environment variables, data schema, how to read the replay, and a pre-event checklist (run loadtest, check /healthz, test from a phone on mobile data, confirm HOST_PIN). End with 5 lines on how to tweak difficulty, clue rates and pacing.

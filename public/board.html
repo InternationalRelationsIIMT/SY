@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Projector Board — SCOTLAND YARD – THE MR. X PROTOCOL</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div style="display:grid; grid-template-rows:68px 1fr; height:100vh; width:100vw;">
+      <header class="topbar" style="height:68px; padding:0 24px;">
+        <div class="topbar-brand">
+          <h1 style="font-size:24px;">SCOTLAND YARD – THE MR. X PROTOCOL</h1>
+          <span id="bRoomBadge" class="mono" style="font-size:15px; color:var(--accent-amber);">CONNECTING</span>
+        </div>
+        <div class="topbar-telemetry" style="gap:24px;">
+          <span id="bMatchClock" class="timer-readout" style="font-size:28px;">40:00</span>
+          <span id="bPhase" class="mono" style="font-size:17px; color:var(--accent-blue); font-weight:600;">LOBBY</span>
+          <span id="bRound" class="mono" style="font-size:17px;">R0/10</span>
+          <span id="bCaptures" class="mono" style="font-size:17px;">CAPTURES 0/3</span>
+          <span id="bEscapes" class="mono" style="font-size:17px; color:var(--accent-amber);">2 ESCAPES</span>
+        </div>
+        <div id="bRoomPicker" style="display:flex; gap:8px; align-items:center;">
+          <input id="bRoomInput" class="input mono" style="width:120px; text-transform:uppercase;" placeholder="ROOM" />
+          <button id="bConnectBtn" class="btn btn-primary">Attach</button>
+        </div>
+      </header>
+
+      <main style="display:grid; grid-template-columns:1fr 390px; min-height:0;">
+        <section class="map-viewport">
+          <div id="bMapContainer" style="width:100%; height:100%;"></div>
+          <div id="bPopupBanner" class="hidden" style="position:absolute; top:18px; left:50%; transform:translateX(-50%); width:min(680px, 90%); background:rgba(12,17,26,0.94); border:1px solid var(--accent-amber); border-radius:10px; padding:18px 22px; z-index:20;">
+            <div id="bPopMeta" style="font-size:12px; font-weight:700; color:var(--accent-amber); letter-spacing:0.08em;"></div>
+            <div id="bPopTitle" class="display-title" style="font-size:26px; margin:4px 0;"></div>
+            <div id="bPopBody" style="font-size:16px; color:var(--text-ivory);"></div>
+          </div>
+        </section>
+
+        <aside class="sidebar sidebar-right" style="padding:18px; gap:18px;">
+          <div class="panel-section">
+            <div class="section-label" style="font-size:13px;">Standings</div>
+            <div id="bScoreboard" style="display:flex; flex-direction:column; gap:6px;"></div>
+          </div>
+          <div class="panel-section">
+            <div class="section-label" style="font-size:13px;">Mr. X Public Ticket Log</div>
+            <div id="bTicketLog" style="display:flex; flex-wrap:wrap; gap:6px; font-size:13px;"></div>
+          </div>
+          <div class="panel-section" style="flex:1;">
+            <div class="section-label" style="font-size:13px;">Verified Sightings</div>
+            <div id="bSightings" style="display:flex; flex-direction:column; gap:8px; font-size:14px;"></div>
+          </div>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="/board.js"></script>
+  </body>
+</html>

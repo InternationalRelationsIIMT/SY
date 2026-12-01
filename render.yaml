@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: scotland-yard-mrx-protocol
+    runtime: node
+    plan: starter
+    numInstances: 1
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/index.js
+    healthCheckPath: /healthz
+    disk:
+      name: sy-room-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: DATA_DIR
+        value: /var/data
+      - key: TRUST_PROXY
+        value: "true"
+      - key: HOST_PIN
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: MAX_PLAYERS
+        value: "60"
+      - key: MAX_ROOMS
+        value: "3"
+      - key: ANTHROPIC_API_KEY
+        sync: false

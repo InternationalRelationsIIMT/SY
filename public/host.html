@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Host Console — SCOTLAND YARD – THE MR. X PROTOCOL</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body style="overflow-y:auto;">
+    <div style="max-width:1360px; margin:0 auto; padding:20px 24px;">
+      <header style="display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; border-bottom:1px solid var(--border-hairline); padding-bottom:14px; margin-bottom:20px;">
+        <div>
+          <h1 class="display-title" style="margin:0; font-size:26px;">Host Command Console</h1>
+          <div id="lanBanner" class="mono" style="font-size:12px; color:var(--accent-blue); margin-top:4px;"></div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <a href="/" class="btn btn-ghost">Player View</a>
+          <a id="boardLink" href="/board" class="btn btn-ghost">Projector Board</a>
+        </div>
+      </header>
+
+      <!-- HOST AUTH / ROOM CREATION -->
+      <section id="hostSetupSection" class="card-box" style="margin-bottom:20px;">
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px; align-items:end;">
+          <div>
+            <label for="hostPinInput" class="section-label" style="display:block;">Host PIN</label>
+            <input id="hostPinInput" type="password" class="input" placeholder="Enter HOST_PIN" />
+          </div>
+          <div>
+            <label for="cfgTeamCount" class="section-label" style="display:block;">Teams (2–12)</label>
+            <input id="cfgTeamCount" type="number" min="2" max="12" value="10" class="input" />
+          </div>
+          <div>
+            <label for="cfgTeamSize" class="section-label" style="display:block;">Max Team Size (1–6)</label>
+            <input id="cfgTeamSize" type="number" min="1" max="6" value="2" class="input" />
+          </div>
+          <div>
+            <label for="cfgDifficulty" class="section-label" style="display:block;">AI Difficulty</label>
+            <select id="cfgDifficulty" class="input">
+              <option value="easy">Easy</option>
+              <option value="normal" selected>Normal</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <div>
+            <label for="cfgSpeed" class="section-label" style="display:block;">Clock Speed</label>
+            <select id="cfgSpeed" class="input">
+              <option value="1" selected>1x (40:00)</option>
+              <option value="10">10x (Test Mode · 4:00)</option>
+            </select>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <label style="display:flex; align-items:center; gap:6px; font-size:12px;">
+              <input id="cfgSmallTest" type="checkbox" checked /> Small Test Mode
+            </label>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button id="btnCreateRoom" class="btn btn-primary">Create Room</button>
+            <button id="btnClaimPin" class="btn btn-ghost hidden">Claim Dev PIN</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:10px; align-items:center; margin-top:14px; flex-wrap:wrap;">
+          <input id="attachRoomInput" class="input mono" style="width:160px; text-transform:uppercase;" placeholder="ROOM CODE" />
+          <button id="btnAttachRoom" class="btn">Connect to Room</button>
+          <span id="hostErrorMsg" style="font-size:12px; color:var(--accent-crimson);"></span>
+        </div>
+      </section>
+
+      <!-- CONNECTED ROOM MONITOR -->
+      <div id="hostRoomPanel" class="hidden" style="display:grid; grid-template-columns:1.2fr 1fr; gap:18px; align-items:start;">
+        <section class="card-box" style="display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <div class="section-label">Active Match</div>
+              <div class="display-title" style="font-size:24px;">
+                Room <span id="hRoomCode" class="mono" style="color:var(--accent-amber);"></span>
+                · <span id="hPhase">LOBBY</span>
+              </div>
+            </div>
+            <div class="mono" style="font-size:18px;" id="hStatsLine">R0/10 · Cap 0/3 · Escapes 2</div>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button id="btnAddBots" class="btn">Add Bot Players</button>
+            <button id="btnAutoBalance" class="btn">Auto-Balance</button>
+            <button id="btnRandomAssign" class="btn">Random Assign</button>
+            <button id="btnStartMatch" class="btn btn-primary">Start Match</button>
+            <button id="btnPauseMatch" class="btn btn-amber">Pause / Resume</button>
+            <button id="btnToggleSpeed" class="btn">Toggle 1x/10x</button>
+            <button id="btnRestartMatch" class="btn btn-crimson">Restart Match</button>
+          </div>
+
+          <div>
+            <div class="section-label">Live Connection Health & Team Positions</div>
+            <div style="overflow-x:auto;">
+              <table style="width:100%; border-collapse:collapse; font-size:12px;">
+                <thead>
+                  <tr style="text-align:left; color:var(--text-steel); border-bottom:1px solid var(--border-hairline);">
+                    <th style="padding:6px;">Team</th>
+                    <th style="padding:6px;">Station</th>
+                    <th style="padding:6px;">Score</th>
+                    <th style="padding:6px;">Locked</th>
+                    <th style="padding:6px;">Players (Online / Ping)</th>
+                  </tr>
+                </thead>
+                <tbody id="hHealthBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div style="border-top:1px solid var(--border-hairline); padding-top:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <span class="section-label" style="margin:0;">Private Mr. X Intelligence (Audit-Logged)</span>
+              <button id="btnRevealMrX" class="btn btn-crimson">Reveal / Hide Mr. X</button>
+            </div>
+            <div id="hMrXBox" style="font-size:12px; color:var(--text-steel); background:rgba(10,20,40,0.6); padding:10px; border-radius:6px;">
+              Hidden by default. Revealing Mr. X permanently records an audit entry shown on the final results screen.
+            </div>
+          </div>
+        </section>
+
+        <section class="card-box" style="display:flex; flex-direction:column; gap:14px;">
+          <div class="section-label">Operational Map (Host Overview)</div>
+          <div id="hostMapBox" style="height:440px; border:1px solid var(--border-hairline); border-radius:8px; overflow:hidden;"></div>
+          <div>
+            <div class="section-label">Host Audit Log</div>
+            <div id="hAuditList" class="mono" style="font-size:11px; color:var(--text-steel); max-height:150px; overflow-y:auto;"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <script type="module" src="/host.js"></script>
+  </body>
+</html>

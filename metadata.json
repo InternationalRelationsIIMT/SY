@@ -1,0 +1,6 @@
+{
+  "name": "SCOTLAND YARD – THE MR. X PROTOCOL",
+  "description": "Multiplayer London intelligence chase game: human detective teams hunt an AI-controlled Mr. X across an original stylised map of London.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

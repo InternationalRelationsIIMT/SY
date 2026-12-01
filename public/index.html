@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SCOTLAND YARD – THE MR. X PROTOCOL</title>
+    <meta name="description" content="Multiplayer London intelligence chase game: human detective teams hunt an AI-controlled Mr. X." />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="reconnectBanner" class="reconnect-banner hidden" role="alert">
+      Connection interrupted — reconnecting to Scotland Yard command...
+    </div>
+
+    <!-- LOBBY / JOIN VIEW -->
+    <div id="lobbyView" class="lobby-wrap">
+      <header style="display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-bottom:22px; border-bottom:1px solid var(--border-hairline); padding-bottom:16px;">
+        <div>
+          <h1 class="display-title" style="margin:0; font-size:clamp(26px,3.2vw,38px);">SCOTLAND YARD – THE MR. X PROTOCOL</h1>
+          <p id="lobbyTagline" style="margin:6px 0 0; color:var(--text-steel); font-size:14px;">
+            0 detectives. One elusive target. Three captures. Forty minutes.
+          </p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <a href="/host" class="btn btn-ghost">Host Console</a>
+          <a href="/board" class="btn btn-ghost">Projector Board</a>
+          <button id="btnShowRulesLobby" class="btn">Briefing & Rules</button>
+        </div>
+      </header>
+
+      <div class="lobby-grid">
+        <section class="card-box" style="display:flex; flex-direction:column; gap:14px;">
+          <h2 class="display-title" style="margin:0; font-size:20px;">Join Operation</h2>
+          <form id="joinForm" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label for="roomCodeInput" class="section-label" style="display:block;">Room Code</label>
+              <input id="roomCodeInput" class="input mono" maxlength="6" placeholder="e.g. A7K9M2" style="text-transform:uppercase; font-size:16px; letter-spacing:0.15em;" required />
+            </div>
+            <div>
+              <label for="playerNameInput" class="section-label" style="display:block;">Detective Name</label>
+              <input id="playerNameInput" class="input" maxlength="24" placeholder="Enter your callsign" required />
+            </div>
+            <button type="submit" class="btn btn-primary" style="min-height:42px;">Join Room</button>
+          </form>
+
+          <div id="activeRoomsBox" style="border-top:1px solid var(--border-hairline); padding-top:12px;">
+            <div class="section-label">Active Rooms</div>
+            <div id="activeRoomsList" style="display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--text-steel);">
+              Checking rooms...
+            </div>
+          </div>
+
+          <div style="border-top:1px solid var(--border-hairline); padding-top:12px; font-size:12px; color:var(--text-steel); line-height:1.6;">
+            <strong style="color:var(--text-ivory);">Mission Brief:</strong>
+            All human teams are detectives hunting an AI-controlled Mr. X across 10 rounds (40:00). Mr. X has <strong>two escapes</strong> — capture him <strong>three times</strong> to win. Simultaneous arrivals share co-capture credit and points.
+          </div>
+        </section>
+
+        <section class="card-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
+            <div>
+              <h2 class="display-title" style="margin:0; font-size:20px;">Squadrons & Readiness</h2>
+              <div id="lobbyRoomMeta" style="font-size:12px; color:var(--text-steel); margin-top:2px;">
+                Join a room to select a team or wait for auto-assignment.
+              </div>
+            </div>
+            <button id="btnReadyToggle" class="btn btn-amber hidden">Mark Team Ready</button>
+          </div>
+          <div id="lobbyTeamsGrid" class="team-grid"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- ACTIVE GAME SHELL -->
+    <div id="gameView" class="app-shell hidden">
+      <header class="topbar">
+        <div class="topbar-brand">
+          <h1>SCOTLAND YARD</h1>
+          <span id="topPhaseBadge" class="mono" style="font-size:12px; color:var(--accent-amber); font-weight:600;">BRIEF</span>
+          <span id="topRoomTag" class="mono" style="font-size:12px; color:var(--text-steel);"></span>
+        </div>
+
+        <div class="topbar-telemetry">
+          <div style="display:flex; align-items:baseline; gap:8px;">
+            <span style="font-size:11px; color:var(--text-steel);">MATCH</span>
+            <span id="matchTimer" class="timer-readout">40:00</span>
+          </div>
+          <div style="display:flex; align-items:baseline; gap:6px;">
+            <span style="font-size:11px; color:var(--text-steel);">PHASE</span>
+            <span id="phaseTimer" class="mono" style="font-size:15px; font-weight:600;">0:10</span>
+          </div>
+          <span id="topRound" class="mono" style="font-size:13px;">R1/10</span>
+          <span id="topCaptures" class="mono" style="font-size:13px;">Captures 0/3</span>
+          <span id="topEscapes" class="mono" style="font-size:13px; color:var(--accent-amber);">2 Escapes</span>
+        </div>
+
+        <div class="topbar-controls">
+          <span id="pingIndicator" class="mono" style="font-size:11px; color:var(--text-steel);">-- ms</span>
+          <button id="btnMuteAudio" class="btn btn-ghost" aria-label="Toggle audio mute">Audio: Muted</button>
+          <button id="btnLowFx" class="btn btn-ghost" aria-label="Toggle Low FX mode">FX: Normal</button>
+          <button id="btnRulesGame" class="btn btn-ghost">Rules</button>
+        </div>
+      </header>
+
+      <main class="main-grid">
+        <!-- LEFT SIDEBAR -->
+        <aside id="leftSidebar" class="sidebar">
+          <div class="panel-section">
+            <div class="section-label">Your Team</div>
+            <div id="myTeamHeader" style="display:flex; align-items:center; gap:10px; margin-bottom:8px;"></div>
+            <div id="myStationReadout" style="font-size:12px; color:var(--text-steel);"></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-label">Rotating Roles (Round <span id="rolesRoundNum">1</span>)</div>
+            <div id="myTeamRoles" style="display:flex; flex-direction:column; gap:4px; font-size:12px;"></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-label">Tickets & Tokens</div>
+            <div id="myTicketsGrid" class="ticket-grid"></div>
+          </div>
+
+          <div class="panel-section" style="flex:1; min-height:140px;">
+            <div class="section-label">Standings</div>
+            <div id="leaderboardList" style="display:flex; flex-direction:column; gap:3px;"></div>
+          </div>
+        </aside>
+
+        <!-- CENTER MAP -->
+        <section class="map-viewport">
+          <div class="map-toolbar">
+            <button class="btn" data-filter="all">All Routes</button>
+            <button class="btn" data-filter="taxi">Taxi</button>
+            <button class="btn" data-filter="bus">Bus</button>
+            <button class="btn" data-filter="underground">Underground</button>
+            <button id="btnZoomIn" class="btn" aria-label="Zoom in">+</button>
+            <button id="btnZoomOut" class="btn" aria-label="Zoom out">-</button>
+            <button id="btnZoomReset" class="btn">Reset View</button>
+          </div>
+
+          <div id="mapContainer" style="width:100%; height:100%;"></div>
+
+          <div id="mapTooltip" class="map-tooltip hidden"></div>
+
+          <div class="map-legend">
+            <span><span style="color:#EAB308;">━━</span> Taxi</span>
+            <span><span style="color:#E05252;">╌╌</span> Bus</span>
+            <span><span style="color:#4DA3FF;">══</span> Underground</span>
+            <span><span style="color:#F2A93B;">◌</span> Case Board / Sighting</span>
+          </div>
+        </section>
+
+        <!-- RIGHT SIDEBAR -->
+        <aside id="rightSidebar" class="sidebar sidebar-right">
+          <div class="panel-section">
+            <div class="section-label">Mr. X Ticket Log</div>
+            <div id="ticketLogList" style="display:flex; flex-wrap:wrap; gap:6px; font-size:11px;"></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-label">Sightings & Intelligence</div>
+            <div id="intelFeedList" style="display:flex; flex-direction:column; gap:8px; max-height:260px; overflow-y:auto;"></div>
+          </div>
+
+          <div class="panel-section" style="flex:1; display:flex; flex-direction:column; min-height:150px;">
+            <div class="section-label">Team Comms (Private)</div>
+            <div id="chatMessages" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:5px; font-size:12px; margin-bottom:8px;"></div>
+            <form id="chatForm" style="display:flex; gap:6px;">
+              <input id="chatInput" class="input" maxlength="200" placeholder="Message team..." />
+              <button type="submit" class="btn">Send</button>
+            </form>
+          </div>
+        </aside>
+      </main>
+
+      <!-- MOBILE SHEET TABS -->
+      <div class="mobile-sheet-tabs">
+        <button id="tabMap" class="btn btn-primary">Map</button>
+        <button id="tabTeam" class="btn">Team & Rank</button>
+        <button id="tabIntel" class="btn">Intel & Chat</button>
+      </div>
+
+      <!-- BOTTOM ACTION DOCK -->
+      <footer class="bottom-dock">
+        <div class="dock-group">
+          <label for="moveSelect" class="section-label" style="margin:0;">Move</label>
+          <select id="moveSelect" class="input" style="width:auto; min-width:210px;"></select>
+
+          <label for="supportSelect" class="section-label" style="margin:0;">Support</label>
+          <select id="supportSelect" class="input" style="width:auto; min-width:190px;"></select>
+
+          <button id="btnOpenPredict" class="btn">Predict District</button>
+          <button id="btnPinSelected" class="btn btn-ghost">Pin / Note Station</button>
+        </div>
+
+        <div class="dock-group">
+          <span id="voteStatusText" style="font-size:12px; color:var(--text-steel);"></span>
+          <button id="btnVotePlan" class="btn">Vote Plan</button>
+          <button id="btnLockPlan" class="btn btn-amber">Lock In</button>
+        </div>
+      </footer>
+    </div>
+
+    <!-- NON-MODAL TOAST STACK (during PLAN) -->
+    <div id="toastStack" class="toast-stack"></div>
+
+    <!-- MODAL POPUP (BRIEF / CAPTURE / PREDICT / RULES / GAME OVER) -->
+    <div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div id="modalCard" class="modal-card"></div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
